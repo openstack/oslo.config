@@ -16,6 +16,19 @@ config generator configuration file found in each service to determine the list
 of available options, or it can consume a machine-readable sample config that
 provides the same information.
 
+Type Validation
+---------------
+
+The config validator can now also validate an option's value against the
+option's type by using the `--validate-type` command line argument.
+
+Example command with nova::
+
+    oslo-config-validator \
+        --config-file ./etc/nova/nova-config-generator.conf \
+        --input-file /etc/nova/nova.conf \
+        --validate-type
+
 Sample Config Generator Configuration
 -------------------------------------
 

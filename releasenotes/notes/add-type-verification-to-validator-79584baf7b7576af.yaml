@@ -1,0 +1,6 @@
+---
+features:
+  - |
+    Add type validation to validator tool. Type validation is off by default
+    but can be accessed with the `--validate-type` command line argument. See
+    validator's documentation for more information.

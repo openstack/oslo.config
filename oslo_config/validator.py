@@ -80,6 +80,12 @@ _validator_opts = [
         'specified input-file. This may be necessary for dynamically '
         'named groups which do not appear in the sample config data.',
     ),
+    cfg.BoolOpt(
+        'validate-type',
+        default=False,
+        help='Check data provided for each option by validating against '
+        'the option\'s type.',
+    ),
 ]
 
 
@@ -192,7 +198,9 @@ def _validate_defaults(
     return warnings
 
 
-def _validate_opt(group: str, option: str, opt_data: dict[str, Any]) -> bool:
+def _validate_opt_presence(
+    group: str, option: str, opt_data: dict[str, Any]
+) -> bool:
     if group not in opt_data['options']:
         return False
     name_data = [o['name'] for o in opt_data['options'][group]['opts']]
@@ -200,26 +208,129 @@ def _validate_opt(group: str, option: str, opt_data: dict[str, Any]) -> bool:
     return option in name_data
 
 
+def _validate_opt_type(
+    conf: cfg.ConfigOpts,
+    section: str,
+    options: dict[str, list[Any]],
+    option_name: str,
+    organized_options: dict[str, dict[str, dict[str, cfg.Opt]]],
+) -> bool:
+    # Look for the option in organized_options, first one that matches
+    # the section and option_name wins.
+    option: cfg.Opt | None = None
+    for namespace in conf.namespace:
+        if namespace in organized_options:
+            if section in organized_options[namespace]:
+                if option_name in organized_options[namespace][section]:
+                    option = organized_options[namespace][section][option_name]
+                    break
+
+    if option is None:
+        LOG.warning(
+            "Couldn't find option '%s' in organized_options", option_name
+        )
+        return False
+
+    if option.type is None:
+        LOG.warning("Couldn't get the type of '%s'.", option_name)
+        return False
+
+    try:
+        # Validates the value(s) of the option by using the option's
+        # own type.__call__ method.
+        for value in options[option_name]:
+            option.type(conf._substitute(value, section, None))
+    except ValueError as e:
+        LOG.warning(
+            "A value of option '%s' failed type validation: %s",
+            option_name,
+            str(e),
+        )
+        return False
+
+    LOG.info("%s.%s passed type validation", section, option_name)
+
+    return True
+
+
 def load_opt_data(conf: cfg.ConfigOpts) -> dict[str, Any]:
     with open(conf.opt_data) as f:
         return cast(dict[str, Any], yaml.safe_load(f))
 
 
+def _organized_options(
+    conf: cfg.ConfigOpts, groups: dict[str, generator._GroupInfo]
+) -> dict[str, dict[str, dict[str, cfg.Opt]]]:
+    organized_options: dict[str, dict[str, dict[str, cfg.Opt]]] = {}
+
+    for group_name, group_info in groups.items():
+        for item in groups[group_name]['namespaces']:
+            if item[0] in conf.namespace:
+                if item[0] not in organized_options:
+                    organized_options[item[0]] = {}
+                # Index by name
+                organized_options[item[0]][group_name] = {
+                    opt.name: opt for opt in item[1]
+                }
+                # Also index by dest
+                organized_options[item[0]][group_name].update(
+                    {opt.dest: opt for opt in item[1]}
+                )
+
+    return organized_options
+
+
 def _validate(conf: cfg.ConfigOpts) -> int:
     conf.register_opts(_validator_opts)
-    if conf.namespace:
-        groups = generator._get_groups(generator._list_opts(conf.namespace))
-        opt_data = generator._generate_machine_readable_data(groups, conf)
-    elif conf.opt_data:
-        opt_data = load_opt_data(conf)
-    else:
-        # TODO(bnemec): Implement this logic with group?
-        raise RuntimeError('Neither namespace nor opt-data provided.')
+
+    if conf.input_file is None:
+        raise RuntimeError('--input-file must be specified')
+
     sections: dict[str, dict[str, list[str]]] = {}
     parser = cfg.ConfigParser(conf.input_file, sections)
     parser.parse()
     warnings = False
     errors = False
+
+    if conf.opt_data is None and conf.namespace is None:
+        raise RuntimeError(
+            'Either --config-file or --namespace must be specified'
+        )
+
+    opt_data: dict[str, Any] | None = None
+    if conf.opt_data:
+        opt_data = load_opt_data(conf)
+
+    namespaces = conf.namespace
+
+    # Try to get the namespace from the loaded opt_data if it's not already
+    # specified.
+    if not namespaces and opt_data is not None:
+        try:
+            generator_options = opt_data.get('generator_options')
+            if generator_options:
+                namespaces = generator_options['namespace']
+            LOG.info('namespaces loaded from opt_data')
+        except Exception as e:
+            LOG.warning('Could not find namespace information: %s', e)
+
+    groups: dict[str, generator._GroupInfo] = {}
+    organized_options: dict[str, dict[str, dict[str, cfg.Opt]]] = {}
+    # Load additional information if namespaces are available.
+    if namespaces:
+        groups = generator._get_groups(generator._list_opts(namespaces))
+        opt_data = generator._generate_machine_readable_data(groups, conf)
+        organized_options = _organized_options(conf, groups)
+
+    if opt_data is None:
+        raise RuntimeError('Could not load opt-data.')
+
+    if not organized_options and conf.validate_type:
+        raise RuntimeError(
+            'Could not determine namespace information which is necessary for '
+            '--validate-type. Please specify --namespace'
+        )
+
     if conf.check_defaults:
         warnings = _validate_defaults(sections, opt_data, conf)
     for section, options in sections.items():
@@ -229,21 +340,43 @@ def _validate(conf: cfg.ConfigOpts) -> int:
             if _validate_deprecated_opt(section, option, opt_data):
                 LOG.warning('Deprecated opt %s/%s found', section, option)
                 warnings = True
-            elif not _validate_opt(section, option, opt_data):
-                if section in KNOWN_BAD_GROUPS:
-                    LOG.info(
-                        'Ignoring missing option "%s" from group '
-                        '"%s" because the group is known to have '
-                        'incomplete sample config data and thus '
-                        'cannot be validated properly.',
-                        option,
+            else:
+                opt_present = _validate_opt_presence(section, option, opt_data)
+                if opt_present:
+                    if conf.validate_type and organized_options:
+                        type_validated = _validate_opt_type(
+                            conf,
+                            section,
+                            options,
+                            option,
+                            organized_options,
+                        )
+                        if not type_validated:
+                            LOG.error(
+                                'Option "%s" from group "%s" '
+                                'has a value which failed it\'s option type '
+                                'validation.',
+                                option,
+                                section,
+                            )
+                            errors = True
+                else:
+                    if section in KNOWN_BAD_GROUPS:
+                        LOG.info(
+                            'Ignoring missing option "%s" from group '
+                            '"%s" because the group is known to have '
+                            'incomplete sample config data and thus '
+                            'cannot be validated properly.',
+                            option,
+                            section,
+                        )
+                        continue
+                    LOG.error(
+                        '%s/%s is not part of the sample config',
                         section,
+                        option,
                     )
-                    continue
-                LOG.error(
-                    '%s/%s is not part of the sample config', section, option
-                )
-                errors = True
+                    errors = True
     if errors or (warnings and conf.fatal_warnings):
         return 1
     return 0
