@@ -3420,6 +3420,20 @@ class RegisterOptNameTestCase(BaseTestCase):
             self.assertRaises(ValueError, self.conf.register_opt, opt)
 
 
+class ProjectAttributeTestCase(base.BaseTestCase):
+    def test_project_is_none_before_call(self):
+        # A freshly constructed ConfigOpts must expose a 'project'
+        # attribute even before it has been called to parse options,
+        # rather than raising NoSuchOptError.
+        conf = cfg.ConfigOpts()
+        self.assertIsNone(conf.project)
+
+    def test_project_set_after_call(self):
+        conf = cfg.ConfigOpts()
+        conf([], project='testproject', version='1.0')
+        self.assertEqual('testproject', conf.project)
+
+
 class TemplateSubstitutionTestCase(BaseTestCase):
     def _prep_test_str_sub(self, foo_default=None, bar_default=None):
         self.conf.register_cli_opt(cfg.StrOpt('foo', default=foo_default))

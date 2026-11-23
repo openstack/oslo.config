@@ -2492,6 +2492,8 @@ class ConfigOpts(Mapping[str, Any]):
 
     def __init__(self) -> None:
         """Construct a ConfigOpts object."""
+        self.project: str | None = None
+
         self._opts: dict[str, _OptInfo] = {}  # keyed by opt dest
         self._groups: dict[str, OptGroup] = {}
         self._deprecated_opts: dict[str, dict[str, _DeprecatedOptInfo]] = {}
