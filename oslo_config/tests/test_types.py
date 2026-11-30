@@ -708,6 +708,16 @@ class DictTypeTests(TypeTestHelper, unittest.TestCase):
         self.assertRaises(ValueError, t, 'a:1')
         self.assertConvertedValue('a:1,b:2', {'a': '1', 'b': '2'})
 
+    def test_dict_key_choices(self):
+        t = types.Dict(key_choices=('foo', 'bar'))
+        self.assertConvertedValue(
+            'foo:abc,bar:def', {'foo': 'abc', 'bar': 'def'}
+        )
+        self.assertConvertedValue('foo:abc', {'foo': 'abc'})
+        self.assertConvertedValue('', {})
+        self.assertRaises(ValueError, t, 'foo:abc,baz:ghi')
+        self.assertRaises(ValueError, t, 'foobar:abc')
+
 
 class IPAddressTypeTests(TypeTestHelper, unittest.TestCase):
     type = types.IPAddress()

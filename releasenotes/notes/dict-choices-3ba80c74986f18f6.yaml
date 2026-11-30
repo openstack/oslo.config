@@ -1,0 +1,5 @@
+---
+features:
+  - |
+    The ``oslo_config.types.Dict`` class now supports the ``key_choices``
+    option to restrict accepted keys.

@@ -565,6 +565,7 @@ class List(ConfigType[list[T_item]]):
         ``ConfigType``.
     :param bounds: if True, value should be inside "[" and "]" pair
     :param type_name: Type name to be used in the sample config file.
+    :param min_length: Minimum number of items
 
     .. versionchanged:: 2.7
 
@@ -737,6 +738,9 @@ class Dict(ConfigType[dict[str, T_item]]):
     :param value_type: type of values in dictionary
     :param bounds: if True, value should be inside "{" and "}" pair
     :param type_name: Type name to be used in the sample config file.
+    :param key_value_separator: Separate character between key and value
+    :param min_length: Minimum number of items
+    :param key_choices: Optional sequence of valid keys
 
     .. versionchanged:: 2.7
 
@@ -749,6 +753,10 @@ class Dict(ConfigType[dict[str, T_item]]):
     .. versionchanged:: 10.2.0
 
        Added *min_length* parameter.
+
+    .. versionchanged:: 10.9.0
+
+       Added *key_choices* parameter.
     """
 
     value_type: ConfigType[T_item]
@@ -760,6 +768,7 @@ class Dict(ConfigType[dict[str, T_item]]):
         type_name: str = 'dict value',
         key_value_separator: str = ':',
         min_length: int = 0,
+        key_choices: Iterable[str] | None = None,
     ) -> None:
         super().__init__(type_name=type_name)
 
@@ -776,6 +785,7 @@ class Dict(ConfigType[dict[str, T_item]]):
         self.bounds = bounds
         self.key_value_separator = key_value_separator
         self.min_length = min_length
+        self.key_choices = key_choices
 
     def __call__(self, value: Any) -> dict[str, T_item]:
         if isinstance(value, dict):
@@ -818,6 +828,15 @@ class Dict(ConfigType[dict[str, T_item]]):
                     key, value = key_value
                     key = key.strip()
                     value = value.strip()
+
+                    if (
+                        self.key_choices is not None
+                        and key not in self.key_choices
+                    ):
+                        raise ValueError(
+                            f'Valid key values are {self.key_choices!r}, but '
+                            f'found {key}'
+                        )
 
                     value = self.value_type(value)
                     break
