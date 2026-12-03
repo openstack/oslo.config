@@ -560,6 +560,28 @@ class FormatGroupTest(base.BaseTestCase):
         )
 
 
+class ConfigDomainTest(base.BaseTestCase):
+    def test_resolve_xref_missing_target(self):
+        env = mock.Mock(domaindata={})
+        domain = sphinxext.ConfigDomain(env)
+        for typ, target in (
+            ('option', 'group.missing_option'),
+            ('group', 'missing_group'),
+        ):
+            with self.subTest(typ=typ):
+                self.assertIsNone(
+                    domain.resolve_xref(
+                        env,
+                        'index',
+                        mock.sentinel.builder,
+                        typ,
+                        target,
+                        mock.sentinel.node,
+                        mock.sentinel.contnode,
+                    )
+                )
+
+
 class FormatOptionHelpTest(base.BaseTestCase):
     @mock.patch('oslo_config.generator._list_opts')
     def test_namespace_discovery_order_does_not_change_output(self, list_opts):
