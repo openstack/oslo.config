@@ -19,7 +19,6 @@ import collections
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 import copy
 import enum
-import errno
 import functools
 import glob
 import inspect
@@ -2060,14 +2059,12 @@ class ConfigParser(iniparser.BaseParser):
             parser.parse()
         except iniparser.ParseError as pe:
             raise ConfigFileParseError(config_file, str(pe))
-        except OSError as err:
-            if err.errno == errno.ENOENT:
-                namespace._file_not_found(config_file)
-                return
-            if err.errno == errno.EACCES:
-                namespace._file_permission_denied(config_file)
-                return
-            raise
+        except FileNotFoundError:
+            namespace._file_not_found(config_file)
+            return
+        except PermissionError:
+            namespace._file_permission_denied(config_file)
+            return
 
         namespace._add_parsed_config_file(config_file, sections, normalized)
         namespace._parse_cli_opts_from_config_file(
