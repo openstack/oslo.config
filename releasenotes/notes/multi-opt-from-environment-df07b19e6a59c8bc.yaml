@@ -1,0 +1,9 @@
+---
+fixes:
+  - |
+    A multi-valued option, such as a ``MultiStrOpt`` or a ``MultiOpt``, set
+    through an ``OS_<GROUP>__<OPTION>`` environment variable now takes the
+    variable's value as a single value. Each character of the value was
+    previously parsed as a separate value: ``OS_FOO__BAR=abc`` gave
+    ``['a', 'b', 'c']`` for a ``MultiStrOpt``, and a ``MultiOpt`` with a
+    ``Dict`` item type failed to load.

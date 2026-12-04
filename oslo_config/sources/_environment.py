@@ -35,6 +35,9 @@ For an option that looks like this in the usual INI format::
 the corresponding environment variable would be
 ``OS_PLACEMENT_DATABASE__CONNECTION``.
 
+For a multi-valued option, such as a ``MultiStrOpt``, the variable sets a
+single value, which replaces any values from configuration files.
+
 The Driver Class
 ================
 
@@ -110,6 +113,9 @@ class EnvironmentConfigurationSource(sources.ConfigurationSource):
             loc = oslo_config.cfg.LocationInfo(
                 oslo_config.cfg.Locations.environment, env_name
             )
+            if opt.multi:
+                # A variable holds one value of a multi-valued option.
+                return ([value], loc)
             return (value, loc)
         except KeyError:
             return (sources._NoValue, None)

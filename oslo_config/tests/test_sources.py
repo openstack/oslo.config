@@ -24,6 +24,7 @@ from oslo_config import cfg
 from oslo_config import fixture
 from oslo_config import sources
 from oslo_config.sources import _uri
+from oslo_config import types
 
 
 class TestProcessingSources(base.BaseTestCase):
@@ -123,9 +124,18 @@ class TestEnvironmentConfigurationSource(base.BaseTestCase):
         self.conf_fixture = self.useFixture(fixture.Config(self.conf))
         self.conf.register_opt(cfg.StrOpt('bar'), 'foo')
         self.conf.register_opt(cfg.StrOpt('baz', regex='^[a-z].*$'), 'foo')
+        self.conf.register_opt(cfg.MultiStrOpt('multi_str'), 'foo')
+        self.conf.register_opt(
+            cfg.MultiOpt('multi_dict', item_type=types.Dict()), 'foo'
+        )
 
         def cleanup():
-            for env in ('OS_FOO__BAR', 'OS_FOO__BAZ'):
+            for env in (
+                'OS_FOO__BAR',
+                'OS_FOO__BAZ',
+                'OS_FOO__MULTI_STR',
+                'OS_FOO__MULTI_DICT',
+            ):
                 if env in os.environ:
                     del os.environ[env]
 
@@ -183,6 +193,32 @@ class TestEnvironmentConfigurationSource(base.BaseTestCase):
 
         with testtools.ExpectedException(cfg.ConfigSourceValueError):
             self.conf['foo']['baz']
+
+    def test_multi_str_environment_get(self):
+        self.conf(args=[])
+        os.environ['OS_FOO__MULTI_STR'] = 'goodbye'
+
+        self.assertEqual(['goodbye'], self.conf['foo']['multi_str'])
+
+    def test_multi_dict_environment_get(self):
+        self.conf(args=[])
+        os.environ['OS_FOO__MULTI_DICT'] = 'a:1,b:2'
+
+        self.assertEqual(
+            [{'a': '1', 'b': '2'}], self.conf['foo']['multi_dict']
+        )
+
+    def test_multi_env_beats_files(self):
+        self.conf(args=[])
+        self.conf_fixture.load_raw_values(
+            group='foo',
+            multi_str='hello',
+        )
+
+        self.assertEqual(['hello'], self.conf['foo']['multi_str'])
+        self.conf.reload_config_files()
+        os.environ['OS_FOO__MULTI_STR'] = 'goodbye'
+        self.assertEqual(['goodbye'], self.conf['foo']['multi_str'])
 
 
 def make_uri(name):
