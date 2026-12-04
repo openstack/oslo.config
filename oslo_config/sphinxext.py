@@ -544,20 +544,26 @@ class ConfigDomain(Domain):
     ) -> nodes.reference | None:
         """Resolve cross-references"""
         if typ == 'option':
+            docname = env.domaindata['oslo.config']['options'].get(target)
+            if docname is None:
+                return None
             _group_name, option_name = target.split('.', 1)
             return make_refnode(
                 builder,
                 fromdocname,
-                env.domaindata['oslo.config']['options'][target],
+                docname,
                 target,
                 contnode,
                 option_name,
             )
         if typ == 'group':
+            docname = env.domaindata['oslo.config']['groups'].get(target)
+            if docname is None:
+                return None
             return make_refnode(
                 builder,
                 fromdocname,
-                env.domaindata['oslo.config']['groups'][target],
+                docname,
                 target,
                 contnode,
                 target,
