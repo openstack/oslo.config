@@ -4265,6 +4265,50 @@ class ConfigOpts(Mapping[str, Any]):
         _value, loc = self._do_get(name, opt_group, None)
         return loc
 
+    def validate(
+        self,
+    ) -> list[tuple[str, ValueError | Error]]:
+        """Validate configuration values using options' types
+
+        Validates all registered options by enumerating them and attempting
+        to retrieve their values. Useful once all option values are loaded.
+
+        Note that values which are not retrieved, are not validated. Such as
+        default values if other values take precendence.
+
+        :return: A list of failures. An empty list means all options passed
+            type validation.  Each failure is a tuple of two elements: The
+            first is the name of the option that failed type validation, the
+            second is a ValueError thrown by the option's type validation
+            method.
+        """
+        failures: list[tuple[str, ValueError | Error]] = []
+
+        # Enumerate self._opts
+        for opt_name in sorted(self._opts):
+            try:
+                # Simply accessing the value causes type validation.
+                # Via self._get -> self._do_get -> self._do_get.convert ->
+                # self._convert_value.
+                self._get(opt_name)
+            except (ValueError, Error) as e:
+                failures.append((opt_name, e))
+
+        # Enumerate groups and their options.
+        for group_name in sorted(list(self._groups)):
+            for opt_name, opt_info in sorted(
+                self._groups[group_name]._opts.items()
+            ):
+                try:
+                    # Simply accessing the value causes type validation.
+                    self._get(opt_info['opt'].dest, group_name)
+                except (ValueError, Error) as e:
+                    failures.append(
+                        (f"{group_name}.{opt_info['opt'].dest}", e)
+                    )
+
+        return failures
+
     class GroupAttr(Mapping[str, Any]):
         """Helper class.
 

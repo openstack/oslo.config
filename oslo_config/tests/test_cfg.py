@@ -6349,3 +6349,196 @@ class DeprecationWarningTestsNoOsloLog(DeprecationWarningTests):
         # NOTE(bnemec): For some reason if I apply this as a class decorator
         # it ends up applying to the parent class too and breaks those tests.
         self.useFixture(fixtures.MockPatchObject(cfg, 'oslo_log', None))
+
+
+class ConfigOptsValidateTestCase(BaseTestCase):
+    def setUp(self):
+        BaseTestCase.setUp(self)
+
+    def test_validate(self):
+        result = self.conf.validate()
+        self.assertEqual(result, [])
+
+    def test_validate_ensure_type_call(self):
+        self.conf.register_group(cfg.OptGroup('validate'))
+
+        class ModifiedIntType(types.Integer):
+            def __init__(self):
+                super().__init__()
+                self.called = False
+
+            def __call__(self, value):
+                self.called = True
+                return value
+
+        foo_opt = cfg.IntOpt('foo')
+        # This will let us determine if opt.type() ever gets called.
+        foo_opt.type = ModifiedIntType()
+        self.conf.register_opt(
+            foo_opt,
+            group='validate',
+        )
+        content = 'foo=3'
+        paths = self.create_tempfiles(
+            [('test.ini', '[validate]\n' + content + '\n')]
+        )
+
+        self.conf(['--config-file', paths[0]])
+
+        result = self.conf.validate()
+        self.assertEqual(result, [])
+
+        # The type validation behavior of validate() depends on
+        # Opt.type.__call__ being called.
+        self.assertTrue(foo_opt.type.called)
+
+    def test_method_name_collision(self):
+        # get_location is a method name in ConfigOpts
+        self.conf.register_opt(cfg.IntOpt('get_location'))
+
+        # get_location has type int, so the string 'notanumber' should fail
+        # type validation.
+        content = 'get_location=notanumber'
+        paths = self.create_tempfiles(
+            [('test.ini', '[DEFAULT]\n' + content + '\n')]
+        )
+
+        self.conf(['--config-file', paths[0]])
+
+        result = self.conf.validate()
+        self.assertEqual(len(result), 1)
+        name, err = result[0]
+        self.assertEqual(name, 'get_location')
+        self.assertIn('Value for option get_location', str(err))
+        self.assertIn('is not valid', str(err))
+
+        # Using the method to get the location info for the config value.
+        self.conf.set_override('get_location', 105)
+        location_info = self.conf.get_location('get_location')
+        assert location_info is not None
+        self.assertEqual(location_info.location, cfg.Locations.set_override)
+
+    def test_multi_opt(self):
+        self.conf.register_group(cfg.OptGroup('multi'))
+        self.conf.register_opt(
+            cfg.MultiOpt('multi_int', item_type=types.Integer(), default=None),
+            'multi',
+        )
+
+        content = 'multi_int = 3\nmulti_int = 5\nmulti_int = notanumber'
+        paths = self.create_tempfiles(
+            [('test.ini', '[multi]\n' + content + '\n')]
+        )
+
+        self.conf(['--config-file', paths[0]])
+
+        result = self.conf.validate()
+        self.assertEqual(len(result), 1)
+        name, err = result[0]
+        self.assertEqual(name, 'multi.multi_int')
+        self.assertIn('Value for option multi_int', str(err))
+        self.assertIn('is not valid', str(err))
+
+    def test_env_value(self):
+        self.conf.register_opt(cfg.IntOpt('env_opt'))
+
+        fake_env = {
+            'OS_DEFAULT__ENV_OPT': 'notanumber',
+        }
+        self.useFixture(fixtures.MonkeyPatch('os.environ', fake_env))
+
+        paths = self.create_tempfiles([('test.ini', '')])
+        self.conf(['--config-file', paths[0]])
+
+        result = self.conf.validate()
+        self.assertEqual(len(result), 1)
+        name, err = result[0]
+        self.assertEqual(name, 'env_opt')
+        self.assertIn('Value for option env_opt', str(err))
+        self.assertIn('is not valid', str(err))
+        self.assertIn('notanumber', str(err))
+
+    def test_cli_value(self):
+        self.conf.register_cli_opt(cfg.IntOpt('cli-opt'))
+
+        # Fails validation at cli opt parse time, so we're not going to
+        # reach validate.
+        self.assertRaises(SystemExit, self.conf, ['--cli-opt=notanumber'])
+
+    def test_bad_default_value(self):
+        self.conf.register_group(cfg.OptGroup('validate'))
+
+        # Default value should be checked at option registration time.
+        # We won't get to validate()
+        self.assertRaises(
+            cfg.DefaultValueError,
+            cfg.IntOpt,
+            'foo',
+            default='baddefault',
+        )
+
+    def test_validate_has_failures(self):
+        self.conf.register_group(cfg.OptGroup('validate'))
+        self.conf.register_opt(
+            cfg.IntOpt('foo'),
+            group='validate',
+        )
+        # Foo has type int, so the string 'notanumber' should fail type
+        # validation.
+        content = 'foo=notanumber'
+        paths = self.create_tempfiles(
+            [('test.ini', '[validate]\n' + content + '\n')]
+        )
+
+        self.conf(['--config-file', paths[0]])
+
+        result = self.conf.validate()
+        self.assertEqual(len(result), 1)
+        name, err = result[0]
+        self.assertEqual(name, 'validate.foo')
+        self.assertIn('Value for option foo', str(err))
+        self.assertIn('is not valid', str(err))
+
+    def test_validate_has_several_failures(self):
+        self.conf.register_group(cfg.OptGroup('validate'))
+        validate_opts = [
+            cfg.IntOpt('foo'),
+            cfg.StrOpt('bar'),
+            cfg.BoolOpt('baz'),
+        ]
+        self.conf.register_opts(validate_opts, group='validate')
+        more_opts = [cfg.IntOpt('foo'), cfg.FloatOpt('bar')]
+        self.conf.register_opts(more_opts, group='more')
+        content = '[validate]\nfoo=notanumber\nbar=alive\nbaz=notaboolean\n'
+        content += '[more]\nfoo=3\nbar=notafloat\n'
+        paths = self.create_tempfiles([('test.ini', content)])
+
+        self.conf(['--config-file', paths[0]])
+
+        result = self.conf.validate()
+        self.assertEqual(len(result), 3)
+        self.assertEqual(result[0][0], 'more.bar')
+        self.assertEqual(result[1][0], 'validate.baz')
+        self.assertEqual(result[2][0], 'validate.foo')
+
+    def test_validate_retrieves_dest_instead_of_name(self):
+        self.conf.register_group(cfg.OptGroup('val'))
+        self.conf.register_opt(
+            cfg.IntOpt('foo-opt'),  # dest will be 'foo_opt'.
+            group='val',
+        )
+        content = 'foo_opt=notanumber'
+        paths = self.create_tempfiles(
+            [('test.ini', '[val]\n' + content + '\n')]
+        )
+
+        self.conf(['--config-file', paths[0]])
+
+        # If validate tries to access options via type.name, this
+        # will fail because 'foo-opt' is actually at 'foo_opt'.
+        result = self.conf.validate()
+        self.assertEqual(len(result), 1)
+        name, err = result[0]
+        self.assertEqual(name, 'val.foo_opt')
+        self.assertIn('Value for option foo', str(err))
+        self.assertIn('is not valid', str(err))
