@@ -113,6 +113,10 @@ class ExceptionsTestCase(base.BaseTestCase):
         msg = str(cfg.RequiredOptError('foo', cfg.OptGroup('bar')))
         self.assertEqual('value required for option foo in group [bar]', msg)
 
+    def test_required_opt_error_with_str_group(self):
+        msg = str(cfg.RequiredOptError('foo', 'bar'))
+        self.assertEqual('value required for option foo in group [bar]', msg)
+
     def test_template_substitution_error(self):
         msg = str(cfg.TemplateSubstitutionError('foobar'))
         self.assertEqual('template substitution error: foobar', msg)
